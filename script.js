@@ -425,6 +425,7 @@
     },
     'Përditësuar më': { sq: 'Përditësuar më', it: 'Aggiornato il', en: 'Last updated' },
     '26 gusht 2026': { sq: '26 gusht 2026', it: '26 agosto 2026', en: '26 August 2026' },
+    'Faqja nga ODD FORM STUDIO': { sq: 'Faqja nga ODD FORM STUDIO', it: 'Sito di ODD FORM STUDIO', en: 'Website by ODD FORM STUDIO' },
     'Kopjo adresën': { sq: 'Kopjo adresën', it: 'Copia l’indirizzo', en: 'Copy the address' },
     'Si të të thërrasim?': {
       sq: 'Si të të thërrasim?',

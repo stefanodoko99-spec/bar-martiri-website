@@ -4208,6 +4208,13 @@ html.is-gated body {
   font-size: 12px;
 }
 
+/* The studio credit is small print under the review date, so it keeps that
+   line's rhythm rather than the 44px row the footer nav links get. */
+.footer-credit a {
+  min-height: 24px;
+  justify-content: flex-start;
+}
+
 .error-content {
   min-height: 62svh;
 }
