@@ -957,7 +957,9 @@
   });
   loginForm?.addEventListener('submit', async (event) => {
     event.preventDefault();
-    const password = String(new FormData(loginForm).get('password') || '');
+    const formData = new FormData(loginForm);
+    const email = String(formData.get('email') || '').trim();
+    const password = String(formData.get('password') || '');
     const error = document.querySelector('[data-login-error]');
 
     if (!store?.isRemote()) {
@@ -965,13 +967,13 @@
       return;
     }
     try {
-      const { error: loginError } = await store.signIn(password);
+      const { error: loginError } = await store.signIn(email, password);
       if (loginError) throw loginError;
       loginForm.reset();
       setError(error, '');
       await showAdmin();
     } catch {
-      setError(error, 'Fjalëkalimi nuk është i saktë ose shërbimi nuk është i disponueshëm.');
+      setError(error, 'Email-i ose fjalëkalimi nuk është i saktë, ose shërbimi nuk është i disponueshëm.');
     }
   });
 

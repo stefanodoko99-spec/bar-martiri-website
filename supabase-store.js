@@ -291,10 +291,10 @@
     return client.storage.from(targetBucket).getPublicUrl(path).data.publicUrl;
   }
 
-  async function signIn(password) {
+  async function signIn(email, password) {
     if (!client) return { error: null };
     return client.auth.signInWithPassword({
-      email: config.adminEmail,
+      email,
       password,
     });
   }

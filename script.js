@@ -1791,19 +1791,19 @@
   async function pollOrderStatus() {
     if (!pendingOrderId || !supabaseConfig.url || !supabaseConfig.publishableKey) return null;
     try {
-      const response = await fetch(
-        `${supabaseConfig.url}/rest/v1/orders?id=eq.${pendingOrderId}&select=status`,
-        {
-          headers: {
-            apikey: supabaseConfig.publishableKey,
-            Authorization: `Bearer ${supabaseConfig.publishableKey}`,
-          },
-        }
-      );
+      const response = await fetch(`${supabaseConfig.url}/rest/v1/rpc/get_order_status`, {
+        method: 'POST',
+        headers: {
+          apikey: supabaseConfig.publishableKey,
+          Authorization: `Bearer ${supabaseConfig.publishableKey}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ p_order_id: pendingOrderId }),
+      });
       if (!response.ok) return null;
-      const rows = await response.json();
-      const order = rows?.[0];
-      if (!order) return null;
+      const status = await response.json();
+      if (typeof status !== 'string') return null;
+      const order = { status };
       showOrderStatus(order);
       if (order.status !== 'pending') {
         notifyOrderStatus(order.status);
@@ -1928,31 +1928,30 @@
     }
 
     try {
-      const response = await fetch(`${supabaseConfig.url}/rest/v1/orders`, {
+      // Prices, names and the total are rebuilt server-side from the product
+      // catalogue; the browser only says which products and how many.
+      const response = await fetch(`${supabaseConfig.url}/rest/v1/rpc/place_order`, {
         method: 'POST',
         headers: {
           apikey: supabaseConfig.publishableKey,
           Authorization: `Bearer ${supabaseConfig.publishableKey}`,
           'Content-Type': 'application/json',
-          Prefer: 'return=representation',
         },
         body: JSON.stringify({
-          customer_name: customerName,
-          customer_phone: customerPhone || null,
-          note: note || null,
-          umbrella_section: umbrellaSection,
-          umbrella_row: umbrellaRow,
-          umbrella_number: umbrellaNumber,
-          items: cart.map((item) => ({ id: item.id, name: item.name, price: item.price, qty: item.qty })),
-          total: cartTotal(),
+          p_customer_name: customerName,
+          p_customer_phone: customerPhone || null,
+          p_note: note || null,
+          p_umbrella_section: umbrellaSection,
+          p_umbrella_row: umbrellaRow,
+          p_umbrella_number: umbrellaNumber,
+          p_items: cart.map((item) => ({ id: item.id, qty: item.qty })),
         }),
       });
       if (!response.ok) throw new Error(`Order request failed with ${response.status}`);
-      const rows = await response.json();
-      const order = rows?.[0];
-      if (!order?.id) throw new Error('Order response missing id');
+      const orderId = await response.json();
+      if (typeof orderId !== 'string' || !orderId) throw new Error('Order response missing id');
 
-      pendingOrderId = String(order.id);
+      pendingOrderId = orderId;
       try {
         localStorage.setItem(PENDING_ORDER_KEY, pendingOrderId);
       } catch {

@@ -326,17 +326,17 @@ alter table public.orders add column if not exists umbrella_number integer;
 
 alter table public.orders enable row level security;
 
+-- Customers never read or insert into orders directly (that let anyone list
+-- every customer's order). They go through place_order() and
+-- get_order_status() below; only the admin reads the table.
 drop policy if exists "Anyone can place an order" on public.orders;
-create policy "Anyone can place an order"
-on public.orders for insert
-to anon, authenticated
-with check (true);
-
 drop policy if exists "Anyone can view an order by id" on public.orders;
-create policy "Anyone can view an order by id"
+
+drop policy if exists "Admins can view orders" on public.orders;
+create policy "Admins can view orders"
 on public.orders for select
-to anon, authenticated
-using (true);
+to authenticated
+using (public.is_menu_admin());
 
 drop policy if exists "Admins can update orders" on public.orders;
 create policy "Admins can update orders"
@@ -351,9 +351,9 @@ on public.orders for delete
 to authenticated
 using (public.is_menu_admin());
 
--- Recompute the total server-side from live product prices on every insert, and
--- force new orders to start pending, so a tampered client can't self-confirm an
--- order or lie about its price.
+-- Rebuild every order server-side from live products (names, prices, total),
+-- drop unknown products, cap quantities and text lengths, and force new orders
+-- to start pending, so a tampered client can't self-confirm or set prices.
 create or replace function public.compute_order_total()
 returns trigger
 language plpgsql
@@ -362,15 +362,47 @@ set search_path = public
 as $$
 declare
   computed numeric := 0;
+  clean_items jsonb := '[]'::jsonb;
   cart_item jsonb;
-  live_price numeric;
+  product record;
+  qty integer;
 begin
+  if jsonb_typeof(new.items) <> 'array' or jsonb_array_length(new.items) > 50 then
+    raise exception 'Invalid order items';
+  end if;
+
   for cart_item in select * from jsonb_array_elements(new.items) loop
-    select price into live_price from public.products where id = (cart_item->>'id');
-    if live_price is not null then
-      computed := computed + (live_price * greatest(coalesce((cart_item->>'qty')::numeric, 1), 1));
+    select id, name, price into product
+    from public.products
+    where id = (cart_item->>'id') and price is not null;
+    if found then
+      qty := least(greatest(coalesce((cart_item->>'qty')::numeric, 1)::integer, 1), 50);
+      clean_items := clean_items || jsonb_build_array(jsonb_build_object(
+        'id', product.id, 'name', product.name, 'price', product.price, 'qty', qty
+      ));
+      computed := computed + product.price * qty;
     end if;
   end loop;
+
+  if jsonb_array_length(clean_items) = 0 then
+    raise exception 'Order has no valid products';
+  end if;
+
+  new.customer_name := left(btrim(coalesce(new.customer_name, '')), 80);
+  if new.customer_name = '' then
+    raise exception 'Customer name is required';
+  end if;
+  new.customer_phone := nullif(left(btrim(coalesce(new.customer_phone, '')), 30), '');
+  new.note := nullif(left(btrim(coalesce(new.note, '')), 500), '');
+  new.umbrella_section := nullif(left(btrim(coalesce(new.umbrella_section, '')), 10), '');
+  if new.umbrella_row is not null and (new.umbrella_row < 1 or new.umbrella_row > 50) then
+    new.umbrella_row := null;
+  end if;
+  if new.umbrella_number is not null and (new.umbrella_number < 1 or new.umbrella_number > 100) then
+    new.umbrella_number := null;
+  end if;
+
+  new.items := clean_items;
   new.total := computed;
   new.status := 'pending';
   new.confirmed_at := null;
@@ -382,6 +414,52 @@ drop trigger if exists trg_compute_order_total on public.orders;
 create trigger trg_compute_order_total
 before insert on public.orders
 for each row execute function public.compute_order_total();
+
+create or replace function public.place_order(
+  p_customer_name text,
+  p_customer_phone text,
+  p_note text,
+  p_umbrella_section text,
+  p_umbrella_row integer,
+  p_umbrella_number integer,
+  p_items jsonb
+)
+returns uuid
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  new_id uuid;
+begin
+  insert into public.orders (
+    customer_name, customer_phone, note,
+    umbrella_section, umbrella_row, umbrella_number, items
+  )
+  values (
+    p_customer_name, p_customer_phone, p_note,
+    p_umbrella_section, p_umbrella_row, p_umbrella_number, p_items
+  )
+  returning id into new_id;
+  return new_id;
+end;
+$$;
+
+revoke all on function public.place_order(text, text, text, text, integer, integer, jsonb) from public;
+grant execute on function public.place_order(text, text, text, text, integer, integer, jsonb) to anon, authenticated;
+
+create or replace function public.get_order_status(p_order_id uuid)
+returns text
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select status from public.orders where id = p_order_id;
+$$;
+
+revoke all on function public.get_order_status(uuid) from public;
+grant execute on function public.get_order_status(uuid) to anon, authenticated;
 
 -- Bot settings (name, token, chat id) are admin-only: never exposed to anon.
 create table if not exists public.bot_settings (
